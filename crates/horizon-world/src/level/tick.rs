@@ -328,7 +328,6 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     /// move, else the world's own (decay, growth, melting).
     pub(crate) fn tick_cause(&self, state: BlockStateId) -> super::change_cause::ChangeCause {
         use super::change_cause::ChangeCause;
-        use super::classes::Class;
         if self.b.instance_of(state, Class::BaseFire) {
             ChangeCause::Fire
         } else if self.b.instance_of(state, Class::PistonBase)
@@ -680,10 +679,11 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     fn big_dripleaf_tick(&mut self, pos: BlockPos, state: BlockStateId) {
         let b = self.b;
         let (next, delay) = match b.table.text(state, b.props.tilt) {
-            _ if self.has_neighbor_signal(pos) => return self.big_dripleaf_reset_tilt(pos, state),
+            tilt if self.has_neighbor_signal(pos) || tilt == "full" => {
+                return self.big_dripleaf_reset_tilt(pos, state);
+            }
             "unstable" => ("partial", 10),
             "partial" => ("full", 100),
-            "full" => return self.big_dripleaf_reset_tilt(pos, state),
             _ => return,
         };
         // setTiltAndScheduleTick: PARTIAL and FULL cause vibrations.
@@ -1903,11 +1903,13 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     fn copper_stepped(&self, state: BlockStateId, all_the_way: bool) -> Option<BlockStateId> {
         let b = self.b;
         let previous = |name: &str| -> Option<String> {
-            b.read_block_maps(|maps| maps.previous_oxidation(name).map(str::to_owned))
-                .or_else(|| {
-                    let path = Self::copper_previous_name(name.strip_prefix("minecraft:")?)?;
-                    Some(format!("minecraft:{path}"))
-                })
+            if let Some(previous) =
+                b.read_block_maps(|maps| maps.previous_oxidation(name).map(str::to_owned))
+            {
+                return Some(previous);
+            }
+            let path = Self::copper_previous_name(name.strip_prefix("minecraft:")?)?;
+            Some(format!("minecraft:{path}"))
         };
         let start: &str = &b.table.info(b.block(state)).name;
         let name = if all_the_way {

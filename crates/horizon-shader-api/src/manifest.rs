@@ -589,16 +589,18 @@ pub struct EntityMaterial {
 /// numbered as `EntityInput.kind`: an entity type (0), a block entity's block (1) or an item (2);
 /// 0 when none does, and for every other kind.
 pub fn entity_material(materials: &[EntityMaterial], name: &str, kind: u32) -> u32 {
-    let names = |m: &EntityMaterial| {
+    for m in materials {
         let patterns = match kind {
             0 => &m.entities,
             1 => &m.block_entities,
             2 => &m.items,
-            _ => return false,
+            _ => return 0,
         };
-        patterns.iter().any(|pattern| sprite_matches(pattern, name))
-    };
-    materials.iter().find(|m| names(m)).map_or(0, |m| m.id)
+        if patterns.iter().any(|p| sprite_matches(p, name)) {
+            return m.id;
+        }
+    }
+    0
 }
 
 /// `[[biomes]]`: `frame.biome_key` is `key` while the camera is in one of the biomes the entry
@@ -1318,77 +1320,47 @@ impl Manifest {
                 "`coverage` is a key of [material] and [entity] only".into()
             ));
         }
-        if raw
-            .sky
-            .iter()
-            .chain(&raw.material)
-            .chain(&raw.vertex)
-            .chain(&raw.weather)
-            .chain(&raw.post)
-            .chain(&raw.tonemap)
-            .chain(&raw.before_world)
-            .any(|s| s.hand.is_some())
-        {
+        let non_entity = || {
+            raw.sky
+                .iter()
+                .chain(&raw.material)
+                .chain(&raw.vertex)
+                .chain(&raw.weather)
+                .chain(&raw.post)
+                .chain(&raw.tonemap)
+                .chain(&raw.before_world)
+        };
+        if non_entity().any(|s| s.hand.is_some()) {
             return Err(err("`hand` is a key of [entity] only".into()));
         }
-        if raw
-            .sky
-            .iter()
-            .chain(&raw.material)
-            .chain(&raw.vertex)
-            .chain(&raw.weather)
-            .chain(&raw.post)
-            .chain(&raw.tonemap)
-            .chain(&raw.before_world)
-            .any(|s| s.surface.is_some())
-        {
+        if non_entity().any(|s| s.surface.is_some()) {
             return Err(err("`surface` is a key of [entity] only".into()));
         }
         let entity_surface = raw.entity.as_ref().and_then(|s| s.surface) == Some(true);
-        if raw
-            .sky
-            .iter()
-            .chain(&raw.material)
-            .chain(&raw.vertex)
-            .chain(&raw.weather)
-            .chain(&raw.post)
-            .chain(&raw.tonemap)
-            .chain(&raw.before_world)
-            .any(|s| s.entity_maps.is_some())
-        {
+        if non_entity().any(|s| s.entity_maps.is_some()) {
             return Err(err("`entity_maps` is a key of [entity] only".into()));
         }
         let entity_maps = raw.entity.as_ref().and_then(|s| s.entity_maps) == Some(true);
-        if raw
-            .sky
-            .iter()
-            .chain(&raw.vertex)
-            .chain(&raw.weather)
-            .chain(&raw.post)
-            .chain(&raw.tonemap)
-            .chain(&raw.entity)
-            .chain(&raw.before_world)
-            .any(|s| s.translucent_coverage.is_some())
-        {
+        let non_material = || {
+            raw.sky
+                .iter()
+                .chain(&raw.vertex)
+                .chain(&raw.weather)
+                .chain(&raw.post)
+                .chain(&raw.tonemap)
+                .chain(&raw.entity)
+                .chain(&raw.before_world)
+        };
+        if non_material().any(|s| s.translucent_coverage.is_some()) {
             return Err(err(
                 "`translucent_coverage` is a key of [material] only".into()
             ));
         }
-        if raw
-            .sky
-            .iter()
-            .chain(&raw.vertex)
-            .chain(&raw.weather)
-            .chain(&raw.post)
-            .chain(&raw.tonemap)
-            .chain(&raw.entity)
-            .chain(&raw.before_world)
-            .any(|s| {
-                s.surface_material.is_some()
-                    || s.surface_albedo.is_some()
-                    || s.translucent_surface.is_some()
-            })
-        {
+        if non_material().any(|s| {
+            s.surface_material.is_some()
+                || s.surface_albedo.is_some()
+                || s.translucent_surface.is_some()
+        }) {
             return Err(err(
                 "`surface_material`, `surface_albedo` and `translucent_surface` are keys of \
                  [material] only"
