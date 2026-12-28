@@ -1,3 +1,54 @@
+# Horizon Offline
+
+This fork includes a **Windows agent toolkit** for testing local Horizon mods in
+headless, offline single-player worlds. It targets Minecraft Java Edition 26.4.1.
+The Windows fixes let Horizon read prepared resources and open a world when a
+restricted process can access the files but cannot resolve their usual DOS paths.
+
+## Test a mod offline
+
+Start with the [one-time build and resource setup](tools/offline/README.md#prepare-once).
+You need your own Minecraft files. This repo contains the source and test tools.
+Once prepared, run this from the checkout in PowerShell, even when disconnected.
+
+```powershell
+$agent = '.\tools\offline\agent.cmd'
+$check = & $agent verify | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$check.passed) { throw 'Offline verification failed' }
+Get-Content -LiteralPath $check.report
+```
+
+The check builds a sample `.hmod`, verifies the item is absent in a clean world,
+loads the mod, checks a placed block and its light level, reads inventory through
+MCP, then saves and reopens the world. It also checks that multiplayer, session
+input and opening to LAN are refused.
+
+To try the generated mod in a fresh world, run the next block in the same shell.
+For your own mod, replace `$check.mod` with its local `.hmod` path and use its item
+ID or another [game command](docs/horizon-ctl-commands.md).
+
+```powershell
+$session = 'mod-' + [guid]::NewGuid().ToString('N')
+& $agent --session $session start --mod $check.mod
+if ($LASTEXITCODE -ne 0) { throw 'World did not start' }
+try {
+    & $agent --session $session ctl state
+    & $agent --session $session ctl give agent_probe:glowing_amethyst 3
+    & $agent --session $session ctl inventory
+} finally {
+    & $agent --session $session stop
+}
+```
+
+Normal sessions use a private save and a local controller. For a separate
+Windows network isolation check, run `.\tools\offline\agent.cmd verify --appcontainer`.
+See the [agent guide](tools/offline/README.md) for custom mods, MCP configuration,
+Wasm tests, results and troubleshooting.
+
+---
+
+## Upstream Horizon
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/title-dark.png">
