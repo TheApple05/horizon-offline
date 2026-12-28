@@ -16,6 +16,10 @@ horizon-world = { path = "../horizon-world" }
 rayon = "1.10"
 tempfile = "3"
 
+[target.'cfg(windows)'.dependencies]
+same-file = "1"
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
 horizon-assets = { path = "../horizon-assets" }
 horizon-chunk-store = { path = "../horizon-chunk-store", features = ["test-support"] }

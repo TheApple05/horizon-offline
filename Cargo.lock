@@ -2422,7 +2422,9 @@ dependencies = [
  "horizon-threads",
  "horizon-world",
  "rayon",
+ "same-file",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

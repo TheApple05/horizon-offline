@@ -202,6 +202,55 @@ impl Drop for Lease {
     }
 }
 
+// An AppContainer can read a world but be denied the volume-to-drive lookup in
+// canonicalize. Resolve the directory name on the volume and accept the drive
+// spelling only if it names the very same open directory. Never guess at a
+// world key, since aliases must share storage and conversion locks.
+fn anvil_world_path(world: &Path) -> io::Result<PathBuf> {
+    let resolved = fs::canonicalize(world);
+    #[cfg(windows)]
+    if let Err(error) = &resolved
+        && error.kind() == io::ErrorKind::PermissionDenied
+    {
+        use same_file::Handle;
+        use std::ffi::OsString;
+        use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
+        use std::path::Prefix;
+        use windows_sys::Win32::Storage::FileSystem::{
+            GetFinalPathNameByHandleW, VOLUME_NAME_NONE,
+        };
+
+        let absolute = std::path::absolute(world)?;
+        let Some(Component::Prefix(prefix)) = absolute.components().next() else {
+            return resolved;
+        };
+        let (Prefix::Disk(drive) | Prefix::VerbatimDisk(drive)) = prefix.kind() else {
+            return resolved;
+        };
+        let directory = Handle::from_path(&absolute)?;
+        let mut name = vec![0u16; 32768];
+        // SAFETY: the live handle and the writable buffer outlive this synchronous call.
+        let len = unsafe {
+            GetFinalPathNameByHandleW(
+                directory.as_raw_handle(),
+                name.as_mut_ptr(),
+                name.len() as u32,
+                VOLUME_NAME_NONE,
+            )
+        } as usize;
+        if len == 0 || len >= name.len() || name[0] != u16::from(b'\\') {
+            return resolved;
+        }
+        let mut full = OsString::from(format!(r"\\?\{}:", char::from(drive)));
+        full.push(OsString::from_wide(&name[..len]));
+        let path = PathBuf::from(full);
+        if directory == Handle::from_path(&path)? {
+            return Ok(path);
+        }
+    }
+    resolved
+}
+
 impl Dimensions {
     fn choose(
         self: &Arc<Self>,
@@ -211,7 +260,7 @@ impl Dimensions {
     ) -> Result<Option<Arc<dyn Backend>>> {
         require_no_conversion_journal(world)?;
         if !is_native_world(world) {
-            let canonical_world = match fs::canonicalize(world) {
+            let canonical_world = match anvil_world_path(world) {
                 Ok(path) => path,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     check_relative_under_world(world, root)?;
