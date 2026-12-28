@@ -24,19 +24,28 @@ MCP, then saves and reopens the world. It also checks that multiplayer, session
 input and opening to LAN are refused.
 
 To try the generated mod in a fresh world, run the next block in the same shell.
-For your own mod, replace `$check.mod` with its local `.hmod` path and use its item
-ID or another [game command](docs/horizon-ctl-commands.md).
+It fails if the game rejects a command or the item count is wrong. For another
+package, follow [Test your own package](tools/offline/README.md#test-your-own-package)
+and check a behavior specific to that mod.
 
 ```powershell
 $session = 'mod-' + [guid]::NewGuid().ToString('N')
+$item = 'agent_probe:glowing_amethyst'
 & $agent --session $session start --mod $check.mod
 if ($LASTEXITCODE -ne 0) { throw 'World did not start' }
 try {
     & $agent --session $session ctl state
-    & $agent --session $session ctl give agent_probe:glowing_amethyst 3
-    & $agent --session $session ctl inventory
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read game state' }
+    & $agent --session $session ctl give $item 3
+    if ($LASTEXITCODE -ne 0) { throw "Could not give $item" }
+    $inventory = & $agent --session $session ctl inventory | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or $inventory.counts.$item -ne 3) {
+        throw "Expected 3 of $item in inventory"
+    }
+    $inventory.counts
 } finally {
     & $agent --session $session stop
+    if ($LASTEXITCODE -ne 0) { throw 'Check the game log before reopening this session' }
 }
 ```
 

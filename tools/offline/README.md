@@ -108,11 +108,16 @@ $session = 'my-mod-v1'
 if ($LASTEXITCODE -ne 0) { throw 'Mod check or game launch failed' }
 try {
     & $agent --session $session ctl state
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read game state' }
     & $agent --session $session ctl wait 10
+    if ($LASTEXITCODE -ne 0) { throw 'Game did not advance' }
     & $agent --session $session ctl inventory
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read inventory' }
     & $agent --session $session ctl logs --lines 80
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read game logs' }
 } finally {
     & $agent --session $session stop
+    if ($LASTEXITCODE -ne 0) { throw 'Check the game log before reopening this session' }
 }
 ```
 
@@ -130,9 +135,25 @@ control world. Starting successfully alone doesn't prove a hook ran.
 - Use `stop` to quit and wait for the save. If closing times out, check the PID
   and log reported by `start` before retrying. Leave live session files alone.
 - A missing program, version mismatch or rejected package fails before launch.
-  Check the configured directories and use `cargo-horizon-mod.exe horizon-mod check <path.hmod> --json`
-  for archive diagnostics. This workflow targets content and Wasm mods. Rendering,
-  audio, native mods and multiplayer require other tests.
+  Check the configured directories and [inspect the archive](#inspect-an-archive).
+  This workflow targets content and Wasm mods. Rendering, audio, native mods
+  and multiplayer require other tests.
+
+## Inspect an archive
+
+Use the packager beside the game. This works even when its directory is outside
+`PATH`. The example checks the generated sample. Replace `$check.mod` with your
+own `.hmod` path to check another archive.
+
+```powershell
+$bin = if ($env:HORIZON_OFFLINE_BIN) { $env:HORIZON_OFFLINE_BIN }
+       elseif ($env:CARGO_TARGET_DIR) { Join-Path $env:CARGO_TARGET_DIR 'debug' }
+       else { Join-Path $PWD 'target\debug' }
+$pack = Join-Path $bin 'cargo-horizon-mod.exe'
+$mod = $check.mod
+& $pack horizon-mod check $mod --json
+if ($LASTEXITCODE -ne 0) { throw 'Archive check failed' }
+```
 
 ## Connect an MCP agent
 
@@ -164,16 +185,35 @@ For any other Wasm mod use `start --mod`. Both need `horizon-wasm-std.wasm`
 beside the game. The packager can install missing toolchain components and
 fetch dependencies at build time, so do this preparation while connected.
 
+If you already have `view_center_fixture.hmod` and the matching Wasm standard
+library, set `$fixture` to that archive's absolute path and skip to the test.
+Otherwise, use the same PowerShell session as [Inspect an archive](#inspect-an-archive)
+for `$bin` and `$pack`. Keep the fixture under the checkout's `target` directory
+so its relative dependency on the mod API resolves correctly. The first build
+can take several minutes.
+
+Install the pinned toolchain and components once. Skip this step if they are
+already installed.
+
 ```powershell
 $rust = (Get-Content .\tools\ci\rust-version -Raw).Trim()
 rustup toolchain install $rust --profile minimal --component rust-src --target wasm32-unknown-unknown
-$bin = (Resolve-Path .\target\debug).Path
-$pack = Join-Path $bin 'cargo-horizon-mod.exe'
-& $pack wasm-std (Join-Path $bin 'horizon-wasm-std.wasm')
-if ($LASTEXITCODE -ne 0) { throw 'Wasm standard library build failed' }
+if ($LASTEXITCODE -ne 0) { throw 'Wasm toolchain setup failed' }
+```
+
+Build the fixture. With the dependencies cached you can set
+`$env:CARGO_NET_OFFLINE = 'true'` in this shell before building.
+
+```powershell
+$std = Join-Path $bin 'horizon-wasm-std.wasm'
+if (!(Test-Path -LiteralPath $std -PathType Leaf)) {
+    & $pack wasm-std $std
+    if ($LASTEXITCODE -ne 0) { throw 'Wasm standard library build failed' }
+}
+New-Item -ItemType Directory -Force .\target | Out-Null
 $work = Join-Path $PWD ('target\view-center-' + [guid]::NewGuid().ToString('N'))
-Copy-Item -Recurse .\tests\view-center-mod $work
-Push-Location $work
+Copy-Item -Recurse .\tests\view-center-mod $work -ErrorAction Stop
+Push-Location $work -ErrorAction Stop
 try {
     & $pack horizon-mod build --wasm
     if ($LASTEXITCODE -ne 0) { throw 'Wasm fixture build failed' }
@@ -181,7 +221,13 @@ try {
     Pop-Location
 }
 $fixture = Join-Path $work 'target\horizon-mod\view_center_fixture.hmod'
+```
+
+Run the test offline.
+
+```powershell
 .\tools\offline\agent.cmd verify --wasm $fixture
+if ($LASTEXITCODE -ne 0) { throw 'Wasm verification failed' }
 ```
 
 The test sends two chat commands and waits for the fixture to report the
@@ -195,8 +241,14 @@ NTFS test directory with room for a temporary copy of the binaries and resources
 
 ```powershell
 .\tools\offline\agent.cmd verify --appcontainer
-# With the optional fixture prepared above
+if ($LASTEXITCODE -ne 0) { throw 'Network isolation check failed' }
+```
+
+To include the optional Wasm fixture in the same isolation check, use this command.
+
+```powershell
 .\tools\offline\agent.cmd verify --appcontainer --wasm $fixture
+if ($LASTEXITCODE -ne 0) { throw 'Wasm isolation check failed' }
 ```
 
 This creates a temporary Windows AppContainer, checks its process tokens for
