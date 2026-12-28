@@ -12,7 +12,8 @@ them](#use-existing-files) and skip straight to [verify](#verify-the-setup).
 ## Prepare once
 
 Before disconnecting, install Python 3.11 or newer (`python` on PATH), Rust with
-the Windows MSVC build tools and Windows SDK, and JDK 25. Start Minecraft Java
+the Windows MSVC build tools and Windows SDK, and JDK 25. Set `JAVA_HOME` to
+the JDK directory if other Java versions are installed. Start Minecraft Java
 Edition **26.4.1** once with your own installation to populate the client,
 libraries and assets. Have your own matching server JAR ready for the first
 import. The [resource preparation guide](../../docs/native-client.md#run-from-a-checkout)
@@ -23,26 +24,64 @@ This example assumes Cargo's default `target` directory.
 
 ```powershell
 $rust = (Get-Content .\tools\ci\rust-version -Raw).Trim()
-rustup toolchain install $rust --profile minimal
+rustup toolchain install $rust --profile minimal --no-self-update
+if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain setup failed' }
 cargo "+$rust" build --locked --no-default-features -p horizon-game -p horizon-ctl -p cargo-horizon-mod
 if ($LASTEXITCODE -ne 0) { throw 'Agent build failed' }
 cargo "+$rust" build --locked -p horizon-prepare
 if ($LASTEXITCODE -ne 0) { throw 'Resource preparer build failed' }
 ```
 
-Adjust `$serverJar` to your download. The preparer imports and checks your local
-files. Leave the private resources in the ignored `.local` directory.
+Set `$minecraft` to the installation containing `versions\26.4.1`, `libraries`
+and `assets`. Adjust `$serverJar` to your 26.4.1 server download. Keep the
+private resources in the ignored `.local` directory.
 
 ```powershell
 $bin = (Resolve-Path .\target\debug).Path
 $resources = Join-Path $PWD '.local\horizon-client\26.4.1'
+$minecraft = (Resolve-Path "$env:APPDATA\.minecraft" -ErrorAction Stop).Path
 $serverJar = (Resolve-Path "$HOME\Downloads\server.jar" -ErrorAction Stop).Path
-& "$bin\horizon-prepare.exe" --prepare --complete --root "$PWD" --minecraft-dir "$env:APPDATA\.minecraft" --server-jar $serverJar --output $resources
+```
+
+In the same shell, run **one** of the two imports below. For the offline
+agent checks, [headless mod testing](#headless-mod-testing) is enough.
+
+### Full resource import
+
+Use this for a complete launcher installation. A successful import includes
+sounds, languages, fonts, built-in packs and title artwork. The game data can
+finish exporting before the launcher assets are copied, so check both exit codes.
+
+```powershell
+& "$bin\horizon-prepare.exe" --prepare --complete --root "$PWD" --minecraft-dir $minecraft --server-jar $serverJar --output $resources
 if ($LASTEXITCODE -ne 0) { throw 'Resource preparation failed' }
 & "$bin\horizon-prepare.exe" --check --root "$PWD" --output $resources
 if ($LASTEXITCODE -ne 0) { throw 'Resources are incomplete' }
 ```
 
+If you see `Missing asset object`, check that `$minecraft` points to the launcher
+installation you used to play 26.4.1. Let the launcher finish installing the
+version's assets, then rerun the full import. Keep the original asset index and
+checksums intact.
+
+### Headless mod testing
+
+For gameplay tests that don't need the launcher media, you can import the
+game data directly. This still requires your own matching game files, libraries
+and asset index. The preparer checks the JARs and runs the Java exporters.
+It can report missing optional assets. Stop on an import error.
+
+```powershell
+& "$bin\horizon-prepare.exe" --prepare --root "$PWD" --minecraft-dir $minecraft --server-jar $serverJar --output $resources
+if ($LASTEXITCODE -ne 0) { throw 'Game data import failed' }
+```
+
+A passing headless test doesn't certify a complete resource set. Use the
+full import and `--check` above before testing audio or visuals.
+
+### After either import
+
+Run [verify the setup](#verify-the-setup) to test a mod in the game.
 With the same toolchain and dependencies cached, you can rebuild offline with
 `cargo "+$rust" build --locked --offline --no-default-features -p horizon-game -p horizon-ctl -p cargo-horizon-mod`.
 The agent uses the compiled programs directly. Prepare [Wasm support](#optional-wasm-test)
@@ -197,7 +236,7 @@ already installed.
 
 ```powershell
 $rust = (Get-Content .\tools\ci\rust-version -Raw).Trim()
-rustup toolchain install $rust --profile minimal --component rust-src --target wasm32-unknown-unknown
+rustup toolchain install $rust --profile minimal --component rust-src --target wasm32-unknown-unknown --no-self-update
 if ($LASTEXITCODE -ne 0) { throw 'Wasm toolchain setup failed' }
 ```
 

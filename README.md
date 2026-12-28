@@ -7,9 +7,11 @@ restricted process can access the files but cannot resolve their usual DOS paths
 
 ## Test a mod offline
 
-Start with the [one-time build and resource setup](tools/offline/README.md#prepare-once).
-You need your own Minecraft files. This repo contains the source and test tools.
-Once prepared, run this from the checkout in PowerShell, even when disconnected.
+Follow [Prepare once](tools/offline/README.md#prepare-once) to build from source
+and point the importer at your own Minecraft files. Choose the
+[headless import](tools/offline/README.md#headless-mod-testing) for these tests
+or the [full import](tools/offline/README.md#full-resource-import) to include
+launcher media. Then run this in PowerShell from the checkout, even when offline.
 
 ```powershell
 $agent = '.\tools\offline\agent.cmd'
