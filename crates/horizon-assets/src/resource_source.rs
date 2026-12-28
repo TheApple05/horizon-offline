@@ -358,17 +358,27 @@ fn prefix_inside(prefix: &str) -> bool {
     prefix.is_empty() || stays_inside(prefix.trim_end_matches('/'))
 }
 
-fn walk(root: &Path, dir: &Path, out: &mut Vec<String>, active: &mut BTreeSet<PathBuf>) {
-    let Ok(canonical) = fs::canonicalize(dir) else {
-        return;
-    };
-    if !active.insert(canonical.clone()) {
+// Windows AppContainers can enumerate a directory without permission to resolve its
+// DOS volume name. Keep the directory handle for the current branch so a junction
+// back to an ancestor is still detected and separate aliases are listed normally.
+#[cfg(windows)]
+type DirectoryId = same_file::Handle;
+#[cfg(not(windows))]
+type DirectoryId = PathBuf;
+
+fn walk(root: &Path, dir: &Path, out: &mut Vec<String>, active: &mut Vec<DirectoryId>) {
+    #[cfg(windows)]
+    let id = same_file::Handle::from_path(dir);
+    #[cfg(not(windows))]
+    let id = fs::canonicalize(dir);
+    let Ok(id) = id else { return };
+    if active.contains(&id) {
         return;
     }
     let Ok(entries) = fs::read_dir(dir) else {
-        active.remove(&canonical);
         return;
     };
+    active.push(id);
     let mut entries: Vec<_> = entries.flatten().collect();
     entries.sort_by_key(fs::DirEntry::file_name);
     for entry in entries {
@@ -386,7 +396,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<String>, active: &mut BTreeSet<Pa
             }
         }
     }
-    active.remove(&canonical);
+    active.pop();
 }
 
 impl ResourceSource {
@@ -870,7 +880,7 @@ impl ResourceSource {
                 } else {
                     prefix.rsplit_once('/').map_or("", |(parent, _)| parent)
                 };
-                walk(root, &root.join(directory), &mut out, &mut BTreeSet::new());
+                walk(root, &root.join(directory), &mut out, &mut Vec::new());
                 out.retain(|name| name.starts_with(prefix));
                 out.sort();
                 out
@@ -913,7 +923,7 @@ impl ResourceSource {
                 let mut out = Vec::new();
                 for namespace in namespaces {
                     for kind in kinds {
-                        walk(root, &namespace.join(kind), &mut out, &mut BTreeSet::new());
+                        walk(root, &namespace.join(kind), &mut out, &mut Vec::new());
                     }
                 }
                 out.sort();

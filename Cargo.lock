@@ -2360,6 +2360,7 @@ dependencies = [
  "log",
  "miniz_oxide 0.8.9",
  "png",
+ "same-file",
  "serde",
  "serde_json",
  "zip",
